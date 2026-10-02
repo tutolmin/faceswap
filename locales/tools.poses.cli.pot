@@ -1,0 +1,134 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-10-02 18:12+0300\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: tools/poses/cli.py:17
+msgid ""
+"This command lets you calculate a yaw/pitch pose heatmap from an alignments "
+"file."
+msgstr ""
+
+#: tools/poses/cli.py:42
+msgid ""
+"Poses tool\n"
+"This tool calculates the yaw/pitch pose of every face in an alignments file "
+"and generates a json document describing which orientations the source "
+"genuinely visited, and which were interpolated between samples."
+msgstr ""
+
+#: tools/poses/cli.py:57
+msgid ""
+" Use the output option (-o) to specify the destination of the json document."
+msgstr ""
+
+#: tools/poses/cli.py:65 tools/poses/cli.py:76
+msgid "data"
+msgstr ""
+
+#: tools/poses/cli.py:68
+msgid ""
+"Full path to the alignments file (.fsa) to calculate poses from. If the "
+"given file does not exist then 'alignments.fsa', or '<video>_alignments."
+"fsa', will be searched for alongside it."
+msgstr ""
+
+#: tools/poses/cli.py:79
+#, python-brace-format
+msgid ""
+"Full path to the json document to write.{0} If not provided then "
+"'<alignments file>_pose.json' will be written alongside the alignments file."
+msgstr ""
+
+#: tools/poses/cli.py:90 tools/poses/cli.py:101 tools/poses/cli.py:111
+msgid "grid"
+msgstr ""
+
+#: tools/poses/cli.py:91
+msgid ""
+"The size, in degrees, of each heatmap cell on both the yaw and the pitch "
+"axis."
+msgstr ""
+
+#: tools/poses/cli.py:102
+msgid "The symmetric extent, in degrees, of the yaw axis."
+msgstr ""
+
+#: tools/poses/cli.py:112
+msgid ""
+"The symmetric extent, in degrees, of the pitch axis. Defaults to the same "
+"value as the yaw range."
+msgstr ""
+
+#: tools/poses/cli.py:122 tools/poses/cli.py:133 tools/poses/cli.py:143
+#: tools/poses/cli.py:157
+msgid "coverage"
+msgstr ""
+
+#: tools/poses/cli.py:123
+msgid ""
+"The minimum number of faces that a cell must hold for it to be considered "
+"observed."
+msgstr ""
+
+#: tools/poses/cli.py:134
+msgid ""
+"The minimum fraction of all sampled faces that a cell must hold for it to be "
+"considered observed."
+msgstr ""
+
+#: tools/poses/cli.py:145
+msgid ""
+"R|How the observed cells are grown into a covered area:\n"
+"L|none: Only the cells that were actually observed are covered.\n"
+"L|close: Empty gaps of up to --max-gap degrees are bridged.\n"
+"L|hull: The convex hull of the observed cells is covered."
+msgstr ""
+
+#: tools/poses/cli.py:158
+msgid ""
+"The largest empty span, in degrees, that the 'close' region will bridge. Set "
+"to 0 for no growth. Ignored unless --region is 'close'."
+msgstr ""
+
+#: tools/poses/cli.py:167 tools/poses/cli.py:178 tools/poses/cli.py:187
+#: tools/poses/cli.py:196
+msgid "output"
+msgstr ""
+
+#: tools/poses/cli.py:168
+msgid ""
+"Full path to write a png image of the heatmap to. Cannot be used at the same "
+"time as --show."
+msgstr ""
+
+#: tools/poses/cli.py:179
+msgid "The resolution to render the --plot image at."
+msgstr ""
+
+#: tools/poses/cli.py:188
+msgid ""
+"The colormap to render the --plot image with. These are the perceptually "
+"uniform sequential colormaps, plus representative sequential and diverging "
+"maps."
+msgstr ""
+
+#: tools/poses/cli.py:197
+msgid ""
+"Open an interactive window with live sliders for tuning the coverage "
+"thresholds and gap tolerance. Cannot be used at the same time as --plot."
+msgstr ""
