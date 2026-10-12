@@ -83,6 +83,16 @@ aligner_features = ConfigItem(
         "than the highest point of the aligned face's mouth. Any faces where this occurs are "
         "misaligned and can be safely discarded."))
 
+pose_filter = ConfigItem(
+    datatype=str,
+    default="",
+    group=_("align"),
+    info=_(
+        "Path to a pose document written by the 'poses' tool (usually <alignments>_pose.json). "
+        "When set, and aligner filters are enabled, faces whose yaw/pitch falls outside the "
+        "document's covered region are discarded. Leave blank to disable pose filtering. (Also "
+        "settable per-run with the --pose option.)"))
+
 mask_storage_size = ConfigItem(
     datatype=int,
     default=128,

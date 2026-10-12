@@ -293,6 +293,7 @@ class Extract:
                                re_align=arguments.re_align,
                                normalization=arguments.normalization,
                                filters=arguments.align_filters,
+                               pose_file=arguments.pose_filter,
                                compile_model=arguments.compile,
                                config_file=conf_file)(retval, profile=profile)
             if arguments.masker is not None:
