@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 class FromFaces():
     """Scan a folder of Faceswap Extracted Faces and re-create the associated alignments file(s)
 
+    By default, the output alignments filename is derived from each face's source: a
+    ``<video_name>_alignments.fsa`` file is generated for each source video, plus a single
+    ``alignments.fsa`` for faces that were extracted from still images. If the ``aggregate``
+    argument is set, all faces are combined into a single ``alignments.fsa``, regardless of source.
+
     Parameters
     ----------
     alignments
@@ -39,6 +44,7 @@ class FromFaces():
         logger.debug("Initializing %s: (alignments: %s, arguments: %s)",
                      self.__class__.__name__, alignments, arguments)
         self._faces_dir = arguments.faces_dir
+        self._aggregate = arguments.aggregate
         self._faces = Faces(arguments.faces_dir)
         logger.debug("Initialized %s", self.__class__.__name__)
 
@@ -54,7 +60,7 @@ class FromFaces():
                                    total=len(filelist),
                                    leave=False):
 
-            align_fname = self._get_alignments_filename(meta.source)
+            align_fname = self._get_alignments_filename(meta.source, self._aggregate)
             source_name, f_idx, alignment = self._extract_alignment(meta)
             full_info = (f_idx, alignment, filename, meta.source)
 
@@ -66,7 +72,7 @@ class FromFaces():
         self._save_alignments(alignments, versions)
 
     @classmethod
-    def _get_alignments_filename(cls, source_data: PNGSource) -> str:
+    def _get_alignments_filename(cls, source_data: PNGSource, aggregate: bool) -> str:
         """Obtain the name of the alignments file from the source information contained within the
         PNG metadata.
 
@@ -74,17 +80,24 @@ class FromFaces():
         ----------
         source_data
             The source information contained within a Faceswap extracted PNG
+        aggregate
+            ``True`` to combine all faces into a single ``alignments.fsa`` regardless of source.
+            ``False`` to derive the filename from the face's recorded source
 
         Returns
         -------
-        If the face was generated from a video file, the filename will be
-        `'<video_name>_alignments.fsa'`. If it was extracted from an image file it will be
-            `'alignments.fsa'`
+        The name of the alignments file to write the face to. If ``aggregate`` is ``True`` this is
+        always ``'alignments.fsa'``. Otherwise, if the face was generated from a video file, the
+        filename will be `'<video_name>_alignments.fsa'`. If it was extracted from an image file it
+        will be `'alignments.fsa'`
         """
-        is_video = source_data.source_is_video
-        src_name = source_data.source_filename
-        prefix = f"{src_name.rpartition('_')[0]}_" if is_video else ""
-        retval = f"{prefix}alignments.fsa"
+        if aggregate:
+            retval = "alignments.fsa"
+        else:
+            is_video = source_data.source_is_video
+            src_name = source_data.source_filename
+            prefix = f"{src_name.rpartition('_')[0]}_" if is_video else ""
+            retval = f"{prefix}alignments.fsa"
         logger.trace("Extracted alignments file filename: '%s'", retval)  # type:ignore
         return retval
 

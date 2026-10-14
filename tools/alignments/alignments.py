@@ -44,8 +44,24 @@ class Alignments():
                                  "no-faces"]
 
         self._args = handle_deprecated_cli_opts(arguments)
+        self._validate_aggregate()
         self._batch_mode = self._validate_batch_mode()
         self._locations = self._get_locations()
+
+    def _validate_aggregate(self) -> None:
+        """ Validate that the aggregate option is only used with the 'from-faces' job.
+
+        Exits if the aggregate option has been selected with a job that does not support it
+        """
+        if not getattr(self._args, "aggregate", False):
+            logger.debug("Aggregate mode not selected")
+            return
+        if self._args.job == "from-faces":
+            logger.debug("Aggregate mode selected for 'from-faces' job")
+            return
+        logger.error("Aggregate mode is only supported for the 'from-faces' job. Please select "
+                     "the 'from-faces' job or disable aggregate mode")
+        sys.exit(1)
 
     def _validate_batch_mode(self) -> bool:
         """ Validate that the selected job supports batch processing

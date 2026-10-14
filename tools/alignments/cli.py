@@ -75,8 +75,9 @@ class AlignmentsArgs(FaceSwapArgs):
                 "alignments files will be created. NB: for faces which have been extracted "
                 "from folders of source images, rather than a video, a single alignments file "
                 "will be created as there is no way for the process to know how many folders "
-                "of images were originally used. You do not need to provide an alignments file "
-                "path to run this job. {3}"
+                "of images were originally used. Pass '-A' ('--aggregate') to instead create a "
+                "single aggregated 'alignments.fsa' for all faces in the folder, regardless of "
+                "source. You do not need to provide an alignments file path to run this job. {3}"
                 "\nL|'missing-alignments': Identify frames that do not exist in the alignments "
                 "file.{2}{0}"
                 "\nL|'missing-frames': Identify frames in the alignments file that do not "
@@ -164,6 +165,21 @@ class AlignmentsArgs(FaceSwapArgs):
                 "folders of images to perform the alignments job on. The alignments file "
                 "should exist at the default location. For all other jobs this option is "
                 "ignored.")})
+        argument_list.append({
+            "opts": ("-A", "--aggregate"),
+            "action": "store_true",
+            "dest": "aggregate",
+            "default": False,
+            "group": _("data"),
+            "help": _(
+                "R|Only used for the 'from-faces' job. Combine all faces within the faces folder "
+                "into a single 'alignments.fsa', regardless of their original source."
+                "\nL|Without this option the standard behaviour is maintained and a separate "
+                "alignments file is created for each source video, plus a single 'alignments.fsa' "
+                "for faces which originated from still images."
+                "\nL|This is useful when a faces folder has been assembled from multiple sources "
+                "and is to be treated as a single set, for example when sorting by identity and "
+                "training. {0}").format(faces_dir)})
         argument_list.append({
             "opts": ("-N", "--extract-every-n"),
             "type": int,
