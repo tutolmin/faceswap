@@ -12,7 +12,7 @@ from lib.utils import get_module_objects, FaceswapError, handle_deprecated_cli_o
 from lib.video import VIDEO_EXTENSIONS
 from .media import AlignmentData
 from .jobs import Check, Export, Sort, Spatial  # noqa pylint:disable=unused-import
-from .jobs_faces import FromFaces, RemoveFaces, Rename  # noqa pylint:disable=unused-import
+from .jobs_faces import BalancePoses, FromFaces, RemoveFaces, Rename  # noqa pylint:disable=unused-import
 from .jobs_frames import Draw, Extract  # noqa pylint:disable=unused-import
 
 
@@ -45,6 +45,7 @@ class Alignments():
 
         self._args = handle_deprecated_cli_opts(arguments)
         self._validate_aggregate()
+        self._validate_faces_dir()
         self._batch_mode = self._validate_batch_mode()
         self._locations = self._get_locations()
 
@@ -62,6 +63,15 @@ class Alignments():
         logger.error("Aggregate mode is only supported for the 'from-faces' job. Please select "
                      "the 'from-faces' job or disable aggregate mode")
         sys.exit(1)
+
+    def _validate_faces_dir(self) -> None:
+        """ Validate that a faces directory has been provided for jobs that require it.
+
+        Exits if a faces directory has not been provided for jobs requiring it.
+        """
+        if self._args.job in ("balance-poses", "remove-faces") and not self._args.faces_dir:
+            logger.error("Please provide a faces folder (-c) for '%s' job", self._args.job)
+            sys.exit(1)
 
     def _validate_batch_mode(self) -> bool:
         """ Validate that the selected job supports batch processing
