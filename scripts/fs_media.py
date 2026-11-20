@@ -14,6 +14,7 @@ import typing as T
 import numpy as np
 
 from lib.align import Alignments as AlignmentsBase
+from lib.align.aligned_face import AlignedFace
 from lib.align.objects import AlignmentsEntry, FileAlignments
 from lib.logger import parse_class_init
 from lib.serializer import get_serializer
@@ -22,7 +23,10 @@ from lib.utils import get_module_objects
 logger = logging.getLogger(__name__)
 
 
-def finalize(images_found: int, num_faces_detected: int, verify_output: bool) -> None:
+def finalize(images_found: int,
+             num_faces_detected: int,
+             verify_output: bool,
+             face_sizes: tuple[float, float, float] | dict[str, float] | None = None) -> None:
     """Output summary statistics at the end of the extract or convert processes.
 
     Parameters
@@ -33,14 +37,61 @@ def finalize(images_found: int, num_faces_detected: int, verify_output: bool) ->
         The number of faces that have been detected
     verify_output
         ``True`` if multiple faces were detected in frames otherwise ``False``.
+    face_sizes
+        Optional (min, median, max) or dict of face sizes in source frame pixels
      """
     logger.info("-------------------------")
     logger.info("Images found:        %s", images_found)
     logger.info("Faces detected:      %s", num_faces_detected)
+    if face_sizes is not None and num_faces_detected > 0:
+        if isinstance(face_sizes, dict):
+            f_min = face_sizes.get("min", 0.0)
+            f_med = face_sizes.get("median", 0.0)
+            f_max = face_sizes.get("max", 0.0)
+        else:
+            f_min, f_med, f_max = face_sizes[0], face_sizes[1], face_sizes[2]
+        logger.info("Face sizes (pixels): min: %d, median: %d, max: %d",
+                    round(f_min), round(f_med), round(f_max))
     if verify_output:
         logger.info("Note: Multiple faces were detected in one or more pictures. "
                     "Double check your results.")
     logger.info("-------------------------")
+
+
+def get_face_sizes(alignments: AlignmentsBase | None) -> tuple[float, float, float] | None:
+    """Obtain (min, median, max) face sizes in source frame pixels from an alignments instance.
+
+    Parameters
+    ----------
+    alignments: :class:`~lib.align.alignments.Alignments`
+        The alignments object to compute face sizes from
+
+    Returns
+    -------
+    tuple of (min, median, max) float or ``None``
+        Face size metrics if faces exist, otherwise ``None``
+    """
+    if not alignments or not getattr(alignments, "data", None):
+        return None
+    sizes: list[float] = []
+    for val in alignments.data.values():
+        for face in val.faces:
+            bbox = max(face.w, face.h)
+            roi_size = float(bbox)
+            if face.landmarks_xy is not None and len(face.landmarks_xy) >= 68:
+                try:
+                    aligned = AlignedFace(face.landmarks_xy)
+                    roi = aligned.original_roi
+                    calc_size = float(((roi[1][0] - roi[0][0]) ** 2 +
+                                       (roi[1][1] - roi[0][1]) ** 2) ** 0.5)
+                    if not np.isnan(calc_size) and calc_size > 0:
+                        roi_size = calc_size
+                except Exception:
+                    pass
+            sizes.append(roi_size)
+    if not sizes:
+        return None
+    return (float(np.min(sizes)), float(np.median(sizes)), float(np.max(sizes)))
 
 
 class Alignments(AlignmentsBase):

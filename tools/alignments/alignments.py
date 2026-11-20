@@ -11,7 +11,7 @@ from multiprocessing import Process
 from lib.utils import get_module_objects, FaceswapError, handle_deprecated_cli_opts
 from lib.video import VIDEO_EXTENSIONS
 from .media import AlignmentData
-from .jobs import Check, Export, Sort, Spatial  # noqa pylint:disable=unused-import
+from .jobs import Check, Export, Sort, Spatial, Stats  # noqa pylint:disable=unused-import
 from .jobs_faces import BalancePoses, FromFaces, RemoveFaces, Rename  # noqa pylint:disable=unused-import
 from .jobs_frames import Draw, Extract  # noqa pylint:disable=unused-import
 
@@ -35,7 +35,7 @@ class Alignments():
     """
     def __init__(self, arguments: Namespace) -> None:
         logger.debug("Initializing %s: (arguments: %s)", self.__class__.__name__, arguments)
-        self._requires_alignments = ["export", "sort", "spatial"]
+        self._requires_alignments = ["export", "sort", "spatial", "stats"]
         self._requires_faces = ["extract", "from-faces"]
         self._requires_frames = ["draw",
                                  "extract",

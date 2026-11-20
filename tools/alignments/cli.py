@@ -55,7 +55,7 @@ class AlignmentsArgs(FaceSwapArgs):
             "type": str,
             "choices": ("balance-poses", "draw", "extract", "export", "from-faces",
                         "missing-alignments", "missing-frames", "multi-faces", "no-faces",
-                        "remove-faces", "rename", "sort", "spatial"),
+                        "remove-faces", "rename", "sort", "spatial", "stats"),
             "group": _("processing"),
             "required": True,
             "help": _(
@@ -98,7 +98,10 @@ class AlignmentsArgs(FaceSwapArgs):
                 "\nL|'sort': Re-index the alignments from left to right. For alignments with "
                 "multiple faces this will ensure that the left-most face is at index 0."
                 "\nL|'spatial': Perform spatial and temporal filtering to smooth alignments "
-                "(EXPERIMENTAL!)").format(frames_dir, frames_and_faces_dir, output_opts,
+                "(EXPERIMENTAL!)"
+                "\nL|'stats': Output statistics about the alignments file including face "
+                "counts, mask inventory, and face resolution metrics to help choose an optimal "
+                "training model.").format(frames_dir, frames_and_faces_dir, output_opts,
                                           faces_dir, frames_or_faces_dir)})
         argument_list.append({
             "opts": ("-o", "--output"),

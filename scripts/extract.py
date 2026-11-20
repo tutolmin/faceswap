@@ -30,7 +30,7 @@ from lib.multithreading import FSThread
 from lib.utils import get_folder, get_module_objects, handle_deprecated_cli_opts, IMAGE_EXTENSIONS
 from lib.video import VIDEO_EXTENSIONS
 
-from .fs_media import Alignments, finalize
+from .fs_media import Alignments, finalize, get_face_sizes
 
 if T.TYPE_CHECKING:
     import numpy.typing as npt
@@ -990,7 +990,9 @@ class Output:  # pylint:disable=too-many-instance-attributes
             logger.info("%s faces not output as they are below the minimum size of %spx. These "
                         "still exist in the alignments file.",
                         self._counts["scale_skip"], self._min_size)
-        finalize(count, T.cast(int, self._counts["faces"]), T.cast(bool, self._counts["verify"]))
+        face_sizes = get_face_sizes(batch.alignments)
+        finalize(count, T.cast(int, self._counts["faces"]), T.cast(bool, self._counts["verify"]),
+                 face_sizes=face_sizes)
         self._counts["verify"] = False
         output = None if batch_index == len(self._outputs) - 1 else self._outputs[batch_index + 1]
         self._set_saver(output)
