@@ -22,6 +22,7 @@ module = [
     "ffmpy.*",
     "h5py.*",
     "keras.*",
+    "matplotlib.*",
     "numexpr.*",
     "pexpect.*",
     "pynvml.*",

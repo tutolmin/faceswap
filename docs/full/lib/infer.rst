@@ -40,6 +40,10 @@ The infer Package contains objects and utilities for extracting faces from image
    :include-all-objects:
 
 |
+.. automodapi:: lib.infer.pose_filter
+   :include-all-objects:
+
+|
 .. automodapi:: lib.infer.profile
    :include-all-objects:
 

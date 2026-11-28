@@ -297,6 +297,17 @@ class ExtractArgs(ExtractConvertArgs):
                 "statistics and characteristics. Configurable in extract settings. Slows down "
                 "extraction.")})
         argument_list.append({
+            "opts": ("--pose",),
+            "action": FileFullPaths,
+            "filetypes": "json",
+            "dest": "pose_filter",
+            "default": None,
+            "group": _("Align"),
+            "help": _(
+                "Optional path to a pose document produced by the 'poses' tool "
+                "(<alignments>_pose.json). Requires --align-filters. Faces whose yaw/pitch falls "
+                "outside the document's covered region are discarded during extraction.")})
+        argument_list.append({
             "opts": ("-n", "--nfilter"),
             "action": DirOrFilesFullPaths,
             "filetypes": "image",

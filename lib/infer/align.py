@@ -12,12 +12,13 @@ from lib.align.aligned_face import batch_umeyama
 from lib.align.aligned_utils import batch_transform
 from lib.align.constants import EXTRACT_RATIOS, LandmarkType, MEAN_FACE
 from lib.align.pose import Batch3D
-from lib.utils import get_module_objects
+from lib.utils import FaceswapError, get_module_objects
 from lib.logger import format_array, parse_class_init
 from plugins.extract import extract_config as cfg
 from plugins.extract.base import ExtractPlugin
 from .handler import ExtractHandler
 from .objects import ExtractBatch
+from .pose_filter import PoseCoverage, rotation_pitch_yaw
 
 if T.TYPE_CHECKING:
     import numpy.typing as npt
@@ -40,6 +41,10 @@ class Align(ExtractHandler):
         The normalization to perform on aligner input images. Default: ``None`` (no normalization)
     filters
         ``True`` to enable aligner filters to filter out faces. Default: ``False``
+    pose_file
+        Optional path to a pose document produced by the ``poses`` tool. Falls back to
+        the ``pose_filter`` config option when not provided. Requires ``filters`` to be
+        ``True`` to take effect. Default: ``None``
     compile_model
         ``True`` to compile any PyTorch models
     config_file
@@ -51,6 +56,7 @@ class Align(ExtractHandler):
                  re_align: bool = False,
                  normalization: T.Literal["none", "clahe", "hist", "mean"] | None = None,
                  filters: bool = False,
+                 pose_file: str | None = None,
                  compile_model: bool = False,
                  config_file: str | None = None) -> None:
         logger.debug(parse_class_init(locals()))
@@ -59,7 +65,8 @@ class Align(ExtractHandler):
         self._re_feed = ReFeed(re_feeds)
         self._normalize = Normalize("none" if normalization is None else normalization)
         self._re_align = ReAlign(re_align, self.plugin, self._re_feed.beta)
-        self._filters = AlignedFilter(filters)
+        pose_file = pose_file or cfg.pose_filter() or None
+        self._filters = AlignedFilter(filters, pose_file)
 
     def __repr__(self) -> str:
         """Pretty print for logging"""
@@ -863,10 +870,16 @@ class AlignedFilter:  # pylint:disable=too-many-instance-attributes
     ----------
     enabled
         ``True`` to enable filters. ``False`` to disable
+    pose_file
+        Optional full path to a pose document produced by the ``poses`` tool. When set,
+        and filters are enabled, faces whose yaw/pitch falls outside the document's
+        covered region are discarded. A missing or invalid document disables only the
+        pose filter, with a warning. Default: ``None``
     """
-    def __init__(self, enabled: bool) -> None:
+    def __init__(self, enabled: bool, pose_file: str | None = None) -> None:
         logger.debug(parse_class_init(locals()))
-        self._counts: dict[str, int] = {"features": 0, "scale": 0, "distance": 0, "roll": 0}
+        self._counts: dict[str, int] = {"features": 0, "scale": 0, "distance": 0, "roll": 0,
+                                        "pose": 0}
         self._features = cfg.aligner_features()
         self._min_scale = cfg.aligner_min_scale()
         self._max_scale = cfg.aligner_max_scale()
@@ -879,6 +892,37 @@ class AlignedFilter:  # pylint:disable=too-many-instance-attributes
                                    self._roll <= 0.0)
         self._mean_face = MEAN_FACE[LandmarkType.LM_2D_51][None]
         self._expansion = 1.0 - EXTRACT_RATIOS["face"]
+        self._pose = self._init_pose(enabled, pose_file)
+
+    def _init_pose(self, enabled: bool, pose_file: str | None) -> PoseCoverage | None:
+        """Construct the pose coverage reader, degrading gracefully on any failure
+
+        Parameters
+        ----------
+        enabled
+            Whether aligner filters are enabled
+        pose_file
+            The path to the pose document, or ``None``
+
+        Returns
+        -------
+        :class:`~lib.infer.pose_filter.PoseCoverage` | ``None``
+            The pose reader, or ``None`` if no document was given, filters are disabled,
+            or the reader could not be constructed
+        """
+        if not pose_file:
+            return None
+        if not enabled:
+            logger.warning("[Align filter] A pose filter file was supplied but aligner "
+                           "filters are disabled")
+            return None
+        try:
+            retval = PoseCoverage(pose_file)
+            logger.debug("Initialized pose filter with file: '%s'", retval.file)
+        except FaceswapError as err:
+            logger.warning("[Align filter] Disabling pose filter: %s", err)
+            retval = None
+        return retval
 
     def output_counts(self) -> None:
         """If filters are enabled info log the number of faces filtered"""
@@ -962,6 +1006,24 @@ class AlignedFilter:  # pylint:disable=too-many-instance-attributes
             maxes = sizes
         return (mins <= sizes) & (maxes >= sizes)
 
+    def _filter_pose(self, batch: ExtractBatch) -> npt.NDArray[np.bool]:
+        """Filter faces based on whether their pose falls inside the document's
+        covered region.
+
+        Parameters
+        ----------
+        batch
+            The batch object to perform filtering on
+
+        Returns
+        -------
+        Boolean mask indicating faces to keep
+        """
+        if self._pose is None:
+            raise AssertionError("Pose filter called without a loaded pose document")
+        pitch, yaw = rotation_pitch_yaw(batch.aligned.rotation)
+        return self._pose.contains(yaw, pitch)
+
     def __call__(self, batch: ExtractBatch) -> None:
         """Apply aligner filters to the given batch
 
@@ -990,6 +1052,8 @@ class AlignedFilter:  # pylint:disable=too-many-instance-attributes
         if self._roll > 0.0:
             r_msk = np.abs(Batch3D.roll(batch.aligned.rotation)) <= self._roll
             self._handle_filtered("roll", batch, r_msk)
+        if self._pose is not None:
+            self._handle_filtered("pose", batch, self._filter_pose(batch))
 
 
 __all__ = get_module_objects(__name__)
