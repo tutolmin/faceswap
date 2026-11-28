@@ -19,6 +19,7 @@ from lib.utils import get_module_objects, FaceswapError
 
 from .media import Faces, Frames
 from .jobs_faces import FaceToFile
+from .jobs_stats import Stats  # noqa:F401
 
 if T.TYPE_CHECKING:
     from collections.abc import Generator

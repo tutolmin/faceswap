@@ -5,7 +5,8 @@ import gettext
 import typing as T
 
 from lib.cli.args import FaceSwapArgs
-from lib.cli.actions import DirOrFileFullPaths, DirFullPaths, FileFullPaths, Radio, Slider
+from lib.cli.actions import (DirOrFileFullPaths, DirFullPaths, FileFullPaths, Radio, Slider,
+                             SaveFileFullPaths)
 from lib.utils import get_module_objects
 
 # LOCALES
@@ -52,14 +53,17 @@ class AlignmentsArgs(FaceSwapArgs):
             "opts": ("-j", "--job"),
             "action": Radio,
             "type": str,
-            "choices": ("draw", "extract", "export", "from-faces", "missing-alignments",
-                        "missing-frames", "multi-faces", "no-faces", "remove-faces", "rename",
-                        "sort", "spatial"),
+            "choices": ("balance-poses", "draw", "extract", "export", "from-faces",
+                        "missing-alignments", "missing-frames", "multi-faces", "no-faces",
+                        "remove-faces", "rename", "sort", "spatial", "stats"),
             "group": _("processing"),
             "required": True,
             "help": _(
                 "R|Choose which action you want to perform. NB: All actions require an "
                 "alignments file (-a) to be passed in."
+                "\nL|'balance-poses': Balance the distribution of face poses by pruning excess "
+                "faces from over-represented yaw/pitch poses based on a percentile cutoff "
+                "threshold.{3}"
                 "\nL|'draw': Draw landmarks on frames in the selected folder/video. A "
                 "subfolder will be created within the frames folder to hold the output.{0}"
                 "\nL|'export': Export the contents of an alignments file to a json file. Can be "
@@ -94,7 +98,10 @@ class AlignmentsArgs(FaceSwapArgs):
                 "\nL|'sort': Re-index the alignments from left to right. For alignments with "
                 "multiple faces this will ensure that the left-most face is at index 0."
                 "\nL|'spatial': Perform spatial and temporal filtering to smooth alignments "
-                "(EXPERIMENTAL!)").format(frames_dir, frames_and_faces_dir, output_opts,
+                "(EXPERIMENTAL!)"
+                "\nL|'stats': Output statistics about the alignments file including face "
+                "counts, mask inventory, and face resolution metrics to help choose an optimal "
+                "training model.").format(frames_dir, frames_and_faces_dir, output_opts,
                                           faces_dir, frames_or_faces_dir)})
         argument_list.append({
             "opts": ("-o", "--output"),
@@ -110,6 +117,41 @@ class AlignmentsArgs(FaceSwapArgs):
                 "source directory)."
                 "\nL|'move': Move the discovered items to a sub-folder within the source "
                 "directory.")})
+        argument_list.append({
+            "opts": ("-p", "--percentile"),
+            "type": float,
+            "action": Slider,
+            "dest": "percentile",
+            "min_max": (1.0, 100.0),
+            "rounding": 1,
+            "default": 50.0,
+            "group": _("processing"),
+            "help": _(
+                "R|Only used for the 'balance-poses' job. The percentile threshold (1.0 - 100.0) "
+                "used to determine the maximum number of faces retained per discrete pose bin. "
+                "Faces in bins exceeding this threshold will be randomly pruned down to the "
+                "threshold. Default: 50.0 (median).")})
+        argument_list.append({
+            "opts": ("-d", "--dry-run"),
+            "action": "store_true",
+            "dest": "dry_run",
+            "default": False,
+            "group": _("processing"),
+            "help": _(
+                "Only used for the 'balance-poses' job. Perform all calculations, log full "
+                "statistics, and optionally generate the plot without deleting face images or "
+                "modifying the alignments file.")})
+        argument_list.append({
+            "opts": ("-P", "--plot-file"),
+            "action": SaveFileFullPaths,
+            "dest": "plot_file",
+            "filetypes": "image",
+            "type": str,
+            "default": None,
+            "group": _("processing"),
+            "help": _(
+                "Only used for the 'balance-poses' job. Optional path to save an image file "
+                "showing the pose distribution bar chart. If omitted, no plot is generated.")})
         argument_list.append({
             "opts": ("-a", "--alignments_file"),
             "action": FileFullPaths,

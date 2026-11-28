@@ -3,14 +3,17 @@
 from __future__ import annotations
 import logging
 import os
+import random
+import sys
 import typing as T
 
 from argparse import Namespace
 from operator import itemgetter
 
+import numpy as np
 from tqdm import tqdm
 
-from lib.align import DetectedFace
+from lib.align import AlignedFace, DetectedFace
 from lib.align.objects import AlignmentsEntry, PNGHeader, PNGSource
 from lib.image import update_existing_metadata  # TODO remove
 from lib.utils import get_module_objects
@@ -297,8 +300,12 @@ class Rename():
         rename_count = 0
         conflicts = []
         for src, dst in tqdm(filename_mappings, desc="Renaming Faces", leave=False):
+            if src == dst:
+                continue
             old = os.path.join(self._faces.folder, src)
             new = os.path.join(self._faces.folder, dst)
+            if old == new:
+                continue
 
             if os.path.exists(new):
                 # Interim add .tmp extension to files that will cause a rename conflict, to
@@ -314,6 +321,8 @@ class Rename():
         if conflicts:
             for old in tqdm(conflicts, desc="Renaming Faces", leave=False):
                 new = old[:-4]  # Remove .tmp extension
+                if old == new:
+                    continue
                 if os.path.exists(new):
                     # This should only be running on faces. If there is still a conflict
                     # then the user has done something stupid, so we will delete the file and
@@ -364,11 +373,9 @@ class RemoveFaces():
         self._update_png_headers()
         self._alignments.save()
 
-        rename = Rename(self._alignments, None, self._items)
-        rename.process()
-
     def _update_png_headers(self) -> None:
-        """Update the EXIF iTXt field of any face PNGs that have had their face index changed.
+        """Update the EXIF iTXt field of any face PNGs that have had their face index changed,
+        and rename them to match their new index.
 
         Notes
         -----
@@ -382,6 +389,9 @@ class RemoveFaces():
         to_update = [  # Items whose face index has changed
             x for x in src
             if x[1].face_index != items[x[1].source_filename].index(x[1].face_index)]
+
+        rename_mappings: list[tuple[str, str]] = []
+        renamed_map: dict[str, str] = {}
 
         for item in tqdm(to_update, desc="Updating PNG Headers", leave=False):
             filename, file_info = item
@@ -409,7 +419,239 @@ class RemoveFaces():
                                               source_frame_dims=file_info.source_frame_dims))
             update_existing_metadata(fullpath, meta)
 
+            if filename != orig_filename:
+                rename_mappings.append((filename, orig_filename))
+                renamed_map[filename] = orig_filename
+
         logger.info("%s Extracted face(s) had their header information updated", len(to_update))
+
+        if rename_mappings:
+            rename = Rename(self._alignments, None, self._items)
+            rename._rename_faces(rename_mappings)
+            self._items.file_list_sorted = [
+                (renamed_map.get(f[0], f[0]), f[1])
+                for f in T.cast(list[tuple[str, "PNGHeader"]], self._items.file_list_sorted)]
+
+
+class BalancePoses(RemoveFaces):
+    """Balance the distribution of face poses by pruning excess faces from over-represented
+    yaw/pitch poses based on a percentile cutoff threshold.
+
+    Parameters
+    ----------
+    alignments: :class:`~tools.alignments.media.AlignmentData`
+        The loaded alignments corresponding to the faces to be balanced
+    arguments: :class:`argparse.Namespace`
+        The command line arguments that have called this job
+    """
+    def __init__(self, alignments: AlignmentData, arguments: Namespace) -> None:
+        logger.debug("Initializing %s: (arguments: %s)", self.__class__.__name__, arguments)
+        self._faces_dir = arguments.faces_dir
+        self._percentile: float = getattr(arguments, "percentile", 50.0)
+        self._dry_run: bool = getattr(arguments, "dry_run", False)
+        self._plot_file: str | None = getattr(arguments, "plot_file", None)
+        self._validate()
+        super().__init__(alignments, arguments)
+        logger.debug("Initialized %s", self.__class__.__name__)
+
+    def _validate(self) -> None:
+        """Validate input arguments for balance-poses job."""
+        if not self._faces_dir or not os.path.isdir(self._faces_dir):
+            logger.error("Please provide a valid faces folder (-c) for 'balance-poses' job")
+            sys.exit(1)
+        if not (1.0 <= self._percentile <= 100.0):
+            logger.error("Percentile must be between 1.0 and 100.0. Given: %s", self._percentile)
+            sys.exit(1)
+
+    def process(self) -> None:
+        """Run the job to balance face poses."""
+        logger.info("[BALANCE FACE POSES]")
+
+        if not self._items.items:
+            logger.error("No matching faces found in your faces folder. Process aborted.")
+            return
+
+        pose_bins, skipped = self._collect_poses()
+        if not pose_bins:
+            logger.error("No valid face poses could be calculated from the faces folder. "
+                         "Process aborted.")
+            return
+
+        total_faces = sum(len(v) for v in pose_bins.values())
+        counts = [len(v) for v in pose_bins.values()]
+        threshold_val = float(np.percentile(counts, self._percentile))
+        target_count = max(1, int(round(threshold_val)))
+
+        logger.info("Total faces analyzed: %s across %s unique pose bins (0.5° quantization)",
+                    total_faces, len(pose_bins))
+        if skipped:
+            logger.warning("%s face(s) were skipped due to pose calculation failure", skipped)
+        logger.info("Percentile threshold: %.1f%% -> Max faces per pose: %s",
+                    self._percentile, target_count)
+
+        faces_to_prune = self._select_faces_to_prune(pose_bins, target_count)
+
+        if self._plot_file:
+            self._generate_plot(pose_bins, target_count)
+
+        if not faces_to_prune:
+            logger.info("All pose bins are within the threshold. No faces need to be removed.")
+            return
+
+        prune_pct = (len(faces_to_prune) / total_faces) * 100.0
+        logger.info("Faces to remove: %s (%.1f%% of total)", len(faces_to_prune), prune_pct)
+        logger.info("Faces remaining: %s", total_faces - len(faces_to_prune))
+
+        if self._dry_run:
+            logger.info("[DRY RUN] Complete. No files were deleted and alignments file was not "
+                        "modified.")
+            return
+
+        self._apply_pruning(faces_to_prune)
+
+    def _collect_poses(self) -> tuple[dict[tuple[float, float], list[tuple[str, PNGHeader]]], int]:
+        """Extract yaw and pitch for each face in the faces folder and group them into 0.5° bins.
+
+        Returns
+        -------
+        tuple[dict[tuple[float, float], list[tuple[str, PNGHeader]]], int]
+            Mapping of (yaw_bin, pitch_bin) to list of (filename, PNGHeader), and count of skipped
+            faces
+        """
+        pose_bins: dict[tuple[float, float], list[tuple[str, PNGHeader]]] = {}
+        filelist = T.cast(list[tuple[str, "PNGHeader"]], self._items.file_list_sorted)
+        skipped = 0
+
+        for filename, header in tqdm(filelist, desc="Calculating Poses", leave=False):
+            try:
+                landmarks = header.alignments.landmarks_xy
+                pose = AlignedFace(landmarks).pose
+                yaw, pitch = pose.yaw, pose.pitch
+                yaw_bin = round(yaw * 2.0) / 2.0
+                pitch_bin = round(pitch * 2.0) / 2.0
+                pose_bins.setdefault((yaw_bin, pitch_bin), []).append((filename, header))
+            except Exception as err:
+                logger.trace("Failed pose calculation for %s: %s", filename, err)
+                skipped += 1
+
+        return pose_bins, skipped
+
+    @staticmethod
+    def _select_faces_to_prune(
+            pose_bins: dict[tuple[float, float], list[tuple[str, PNGHeader]]],
+            target_count: int) -> list[tuple[str, PNGHeader]]:
+        """Randomly select excess faces from bins exceeding the target threshold.
+
+        Parameters
+        ----------
+        pose_bins: dict[tuple[float, float], list[tuple[str, PNGHeader]]]
+            Mapping of pose bins to their constituent faces
+        target_count: int
+            Maximum number of faces to retain per bin
+
+        Returns
+        -------
+        list[tuple[str, PNGHeader]]
+            List of face items to be pruned
+        """
+        rng = random.Random(42)  # Deterministic seed for reproducible selection
+        faces_to_prune: list[tuple[str, PNGHeader]] = []
+        for faces in pose_bins.values():
+            if len(faces) > target_count:
+                num_to_prune = len(faces) - target_count
+                faces_to_prune.extend(rng.sample(faces, num_to_prune))
+        return faces_to_prune
+
+    def _generate_plot(self,
+                       pose_bins: dict[tuple[float, float], list[tuple[str, PNGHeader]]],
+                       target_count: int) -> None:
+        """Generate and save the pose distribution bar chart.
+
+        Parameters
+        ----------
+        pose_bins: dict[tuple[float, float], list[tuple[str, PNGHeader]]]
+            Mapping of pose bins to their constituent faces
+        target_count: int
+            Threshold cutoff value
+        """
+        assert self._plot_file is not None
+        logger.info("Generating pose distribution plot...")
+        # Lazy import of matplotlib to avoid gui/backend initialization issues
+        import matplotlib  # pylint:disable=import-outside-toplevel
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt  # pylint:disable=import-outside-toplevel
+
+        sorted_bins = sorted(pose_bins.items(), key=lambda item: len(item[1]), reverse=True)
+        num_bins = len(sorted_bins)
+        x_indices = np.arange(1, num_bins + 1)
+        total_counts = np.array([len(item[1]) for item in sorted_bins])
+        kept_counts = np.minimum(total_counts, target_count)
+        pruned_counts = np.maximum(0, total_counts - target_count)
+
+        fig, ax = plt.subplots(figsize=(14, 7))
+
+        ax.bar(x_indices, kept_counts, color="#2b7bba", width=0.85,
+               label=f"Retained (<= threshold: {target_count})")
+        ax.bar(x_indices, pruned_counts, bottom=kept_counts, color="#d9534f", width=0.85,
+               label="Pruned (exceeds threshold)")
+        ax.axhline(y=target_count, color="#c0392b", linestyle="--", linewidth=1.5,
+                   label=f"Cutoff Threshold ({target_count})")
+
+        ax.set_ylabel("Number of Faces", fontsize=12)
+        ax.set_xlabel("Pose Bins (ranked descending by face count)", fontsize=12)
+        title = (f"Pose Distribution Balancing (Percentile: {self._percentile:.1f}%, "
+                 f"Cutoff: {target_count})")
+        ax.set_title(title, fontsize=14, fontweight="bold")
+
+        import matplotlib.ticker as ticker  # pylint:disable=import-outside-toplevel
+        ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=15,
+                                                      integer=True,
+                                                      steps=[1, 2, 5, 10]))
+        ax.xaxis.set_major_formatter(ticker.FormatStrFormatter("%d"))
+        ax.tick_params(axis="x", rotation=0, labelsize=9)
+
+        ax.set_xlim(0.5, num_bins + 0.5)
+        ax.grid(axis="y", linestyle=":", alpha=0.7)
+        ax.legend(loc="upper right", fontsize=10)
+        fig.tight_layout()
+
+        plot_dir = os.path.dirname(os.path.abspath(self._plot_file))
+        if plot_dir and not os.path.exists(plot_dir):
+            os.makedirs(plot_dir, exist_ok=True)
+        fig.savefig(self._plot_file, dpi=150)
+        plt.close(fig)
+        logger.info("Plot saved successfully to: '%s'", self._plot_file)
+
+    def _apply_pruning(self, faces_to_prune: list[tuple[str, PNGHeader]]) -> None:
+        """Delete pruned face image files, update alignments, and rename remaining faces.
+
+        Parameters
+        ----------
+        faces_to_prune: list[tuple[str, PNGHeader]]
+            The faces to be removed from disk and alignments
+        """
+        prune_filenames = {item[0] for item in faces_to_prune}
+
+        for filename in tqdm(prune_filenames, desc="Deleting Pruned Faces", leave=False):
+            fullpath = os.path.join(self._items.folder, filename)
+            if os.path.exists(fullpath):
+                logger.trace("Deleting pruned face image: '%s'", fullpath)
+                os.remove(fullpath)
+
+        # Update remaining items in self._items
+        self._items.file_list_sorted = [
+            item for item in self._items.file_list_sorted if item[0] not in prune_filenames]
+        self._items.items = self._items.load_items()
+
+        # Update alignments file
+        items = T.cast(dict[str, list[int]], self._items.items)
+        pre_count = self._alignments.faces_count
+        self._alignments.filter_faces(items, filter_out=False)
+        del_count = pre_count - self._alignments.faces_count
+        logger.info("%s alignment(s) were removed from alignments file", del_count)
+
+        self._update_png_headers()
+        self._alignments.save()
 
 
 class FaceToFile():

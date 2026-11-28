@@ -35,6 +35,10 @@
 !locales/
 !locales/**
 
+# OpenSpec
+!openspec/
+!openspec/**
+
 # Test files
 !tests/
 !tests/**/
